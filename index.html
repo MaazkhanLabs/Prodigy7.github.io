@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>chrono · edge · lap dial</title>
+  <style>
+    /* ----- reset but new geometry ----- */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #10141c;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      padding: 16px;
+    }
+
+    /* main container — different shape, different colour story */
+    .chrono-panel {
+      width: 420px;
+      max-width: 100%;
+      background: #1b212e;                        /* deep slate */
+      border-radius: 48px 24px 48px 24px;          /* asymmetric */
+      box-shadow: 0 30px 45px -20px #020617, inset 0 1px 2px rgba(255,255,255,0.06);
+      padding: 32px 24px;
+      border: 1px solid rgba(0, 255, 200, 0.08);
+      backdrop-filter: blur(2px);
+      transition: all 0.2s;
+    }
+
+    /* header: different typography + status led */
+    .header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 28px;
+      padding: 0 8px;
+    }
+
+    .header-bar h1 {
+      font-size: 1.8rem;
+      font-weight: 500;
+      letter-spacing: -0.5px;
+      background: linear-gradient(130deg, #b3f0e0, #9ad0e0);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: 0 2px 5px rgba(0,255,200,0.1);
+    }
+
+    /* live indicator — changes with run state */
+    .status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 20px;
+      background: #4c5a73;
+      box-shadow: inset 0 1px 3px #0f121c;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .status-dot.running {
+      background: #5fe7c7;
+      box-shadow: 0 0 10px #2ad4b5;
+    }
+
+    /* ----- time display — large, clean, monospace ----- */
+    .time-display {
+      background: #0d121f;
+      border-radius: 40px 16px 40px 16px;
+      padding: 28px 20px;
+      margin-bottom: 28px;
+      border: 1px solid #354153;
+      box-shadow: inset 0 8px 12px rgba(0,0,0,0.6), 0 2px 0 #3d5068;
+    }
+
+    #displayTime {
+      font-size: 3.7rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      text-align: center;
+      letter-spacing: 5px;
+      color: #e6f7ff;
+      text-shadow: 0 0 8px #28e1d0;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+
+    /* tiny meta info (hidden milliseconds vibe) */
+    .precision-hint {
+      text-align: right;
+      font-size: 0.75rem;
+      color: #657c9a;
+      margin-top: 6px;
+      padding-right: 10px;
+      font-weight: 300;
+    }
+
+    /* ----- BUTTON grid — different layout & colours ----- */
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 30px;
+    }
+
+    .action-btn {
+      border: none;
+      padding: 16px 8px;
+      border-radius: 32px 8px 32px 8px;           /* non‑standard */
+      font-weight: 600;
+      font-size: 1.2rem;
+      letter-spacing: 0.5px;
+      background: #28303f;
+      color: #ebf4ff;
+      box-shadow: 0 6px 0 #0e121c, 0 4px 12px black;
+      transition: all 0.09s linear;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid #4f6382;
+    }
+
+    .action-btn:active {
+      transform: translateY(5px);
+      box-shadow: 0 1px 0 #0e121c, 0 4px 10px black;
+    }
+
+    /* individual flavour — but keep coherent */
+    .action-btn.start {
+      background: #1e4a5f;
+      border-color: #47cfbc;
+      color: white;
+      box-shadow: 0 6px 0 #0b2630, 0 4px 12px black;
+    }
+    .action-btn.pause {
+      background: #7f5c3c;
+      border-color: #e6b56b;
+      box-shadow: 0 6px 0 #4f3a25, 0 4px 12px black;
+    }
+    .action-btn.reset {
+      background: #642f3c;
+      border-color: #f9a68b;
+      box-shadow: 0 6px 0 #3b1c24, 0 4px 12px black;
+    }
+    .action-btn.lap {
+      background: #2b4f5c;
+      border-color: #7ad0d0;
+      box-shadow: 0 6px 0 #15323b, 0 4px 12px black;
+    }
+
+    /* disable style */
+    .action-btn:disabled {
+      opacity: 0.4;
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #0e121c;
+      pointer-events: none;
+      filter: grayscale(0.6);
+    }
+
+    /* ----- LAP section — different presentation (horizontal scroll + cards) ----- */
+    .lap-zone {
+      background: #151e2b;
+      border-radius: 24px 8px 24px 8px;
+      padding: 16px 12px;
+      border: 1px solid #364c63;
+    }
+
+    .lap-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      color: #9bb5d4;
+      padding: 0 6px 8px 6px;
+      border-bottom: 1px dashed #2b4055;
+    }
+
+    .lap-counter {
+      background: #233043;
+      padding: 4px 14px;
+      border-radius: 30px;
+      font-weight: 600;
+      color: #b3e2e2;
+    }
+
+    /* lap list — row of cards, horizontally scrollable (different from vertical) */
+    #lapList {
+      display: flex;
+      flex-direction: row;
+      gap: 12px;
+      overflow-x: auto;
+      padding: 12px 4px 8px 4px;
+      scrollbar-width: thin;
+      scrollbar-color: #4f7090 #1f2a36;
+      min-height: 85px;
+    }
+
+    #lapList::-webkit-scrollbar {
+      height: 5px;
+    }
+    #lapList::-webkit-scrollbar-track {
+      background: #1f2a36;
+      border-radius: 20px;
+    }
+    #lapList::-webkit-scrollbar-thumb {
+      background: #4f7090;
+      border-radius: 20px;
+    }
+
+    /* lap card style */
+    .lap-item {
+      background: #212d3b;
+      border-radius: 24px 6px 24px 6px;
+      padding: 12px 18px;
+      min-width: 110px;
+      flex-shrink: 0;
+      border-left: 4px solid #48cfb5;
+      box-shadow: inset 0 1px 2px #b0e0ff1a, 0 4px 6px #03060b;
+      color: #d7ecff;
+      font-weight: 500;
+      font-size: 1.2rem;
+      font-family: 'JetBrains Mono', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .lap-item small {
+      font-size: 0.7rem;
+      color: #809bb5;
+      font-weight: 400;
+      text-transform: uppercase;
+    }
+
+    /* empty state */
+    .lap-placeholder {
+      color: #4d6079;
+      font-style: italic;
+      padding: 12px 8px;
+      width: 100%;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="chrono-panel">
+    <!-- header with led indicator (running / paused) -->
+    <div class="header-bar">
+      <h1>⏱️ chrono edge</h1>
+      <div class="status-dot" id="runningLed"></div>
+    </div>
+
+    <!-- main display -->
+    <div class="time-display">
+      <div id="displayTime">00:00:00</div>
+      <div class="precision-hint">︎↻ 200ms · lap dial</div>
+    </div>
+
+    <!-- button grid — four buttons in 2x2 (different from inline) -->
+    <div class="action-grid">
+      <button class="action-btn start" id="btnStart" autocomplete="off">▶ start</button>
+      <button class="action-btn pause" id="btnPause" autocomplete="off">⏸ pause</button>
+      <button class="action-btn reset" id="btnReset" autocomplete="off">↺ reset</button>
+      <button class="action-btn lap" id="btnLap" autocomplete="off">⏱️ lap</button>
+    </div>
+
+    <!-- lap area – horizontal scroll -->
+    <div class="lap-zone">
+      <div class="lap-header">
+        <span>recorded laps</span>
+        <span class="lap-counter" id="lapCount">0</span>
+      </div>
+      <div id="lapList">
+        <div class="lap-placeholder">— tap lap while running —</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      // ----- state -----
+      let startTimestamp = 0;           // base timestamp when started/resumed
+      let elapsedMs = 0;                // accumulated time (ms)
+      let timerId = null;
+      let isRunning = false;
+
+      // lap storage
+      let laps = [];                    // array of string (formatted HH:MM:SS)
+
+      // DOM elements
+      const displayEl = document.getElementById('displayTime');
+      const ledEl = document.getElementById('runningLed');
+      const lapListEl = document.getElementById('lapList');
+      const lapCountEl = document.getElementById('lapCount');
+
+      const startBtn = document.getElementById('btnStart');
+      const pauseBtn = document.getElementById('btnPause');
+      const resetBtn = document.getElementById('btnReset');
+      const lapBtn = document.getElementById('btnLap');
+
+      // ----- helpers -----
+      function formatHMS(ms) {
+        const totalSec = Math.floor(ms / 1000);
+        const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const secs = String(totalSec % 60).padStart(2, '0');
+        return `${hrs}:${mins}:${secs}`;
+      }
+
+      function updateDisplay() {
+        displayEl.textContent = formatHMS(elapsedMs);
+      }
+
+      // render lap list (horizontal cards)
+      function renderLaps() {
+        // clear container
+        lapListEl.innerHTML = '';
+
+        if (laps.length === 0) {
+          lapListEl.innerHTML = '<div class="lap-placeholder">— tap lap while running —</div>';
+          lapCountEl.textContent = '0';
+          return;
+        }
+
+        lapCountEl.textContent = laps.length;
+
+        // create cards (latest first? but we append in order, but we can prepend to show newest left? let's keep logical: show from first lap to last -> left to right)
+        // more natural: most recent appears at the end (right side). we'll follow original "prepend" style? but horizontal list: recent on right (new cards added to end)
+        // i'd like to keep similar behaviour to original "prepend" but visually it's a row: we add new lap at the beginning (left) makes more sense? but horizontal scroll leftmost is oldest. to keep similar 'prepend' i'll add to start (left)
+        // but horizontal start (left) will show latest first — different but okay.
+        // i choose to prepend to match original spirit: new lap appears at left edge (first).
+        for (let i = laps.length - 1; i >= 0; i--) {
+          const lapTime = laps[i];
+          const card = document.createElement('div');
+          card.className = 'lap-item';
+          // add small index
+          const lapNumber = i + 1;
+          card.innerHTML = `<small>LAP ${lapNumber}</small>${lapTime}`;
+          lapListEl.appendChild(card);  // append in reverse order -> first lap (index 0) becomes last on right? careful: if laps = ['00:01', '00:02'], i =1 down to 0: first append lap '00:02' (i=1) -> becomes leftmost, then append '00:01' to the right. => leftmost is newest. perfect.
+        }
+      }
+
+      // update LED and disabled states?
+      function refreshUI() {
+        if (isRunning) {
+          ledEl.classList.add('running');
+        } else {
+          ledEl.classList.remove('running');
+        }
+
+        // enable/disable? but we keep it simple: no disabled, but we can add logic to prevent lap when not running
+        // not necessary, but we will inside lap function.
+      }
+
+      // ----- core functions (with different naming but similar) -----
+      function startTimer() {
+        if (isRunning) return;
+        isRunning = true;
+        startTimestamp = Date.now() - elapsedMs;
+        timerId = setInterval(() => {
+          elapsedMs = Date.now() - startTimestamp;
+          updateDisplay();
+        }, 200);
+        refreshUI();
+      }
+
+      function pauseTimer() {
+        if (!isRunning) return;
+        isRunning = false;
+        clearInterval(timerId);
+        timerId = null;
+        refreshUI();
+      }
+
+      function resetTimer() {
+        // stop if running
+        if (isRunning) {
+          clearInterval(timerId);
+          timerId = null;
+          isRunning = false;
+        }
+        elapsedMs = 0;
+        laps = [];                // clear laps
+        updateDisplay();
+        renderLaps();
+        refreshUI();
+      }
+
+      function lapTimer() {
+        if (!isRunning) {
+          // optional: subtle feedback, but do nothing
+          return;
+        }
+        const currentFormatted = formatHMS(elapsedMs);
+        laps.push(currentFormatted);   // store full
+        renderLaps();                  // re-render (cards)
+      }
+
+      // ----- attach events (no inline onclick) -----
+      startBtn.addEventListener('click', startTimer);
+      pauseBtn.addEventListener('click', pauseTimer);
+      resetBtn.addEventListener('click', resetTimer);
+      lapBtn.addEventListener('click', lapTimer);
+
+      // initial display
+      updateDisplay();
+      renderLaps();
+      refreshUI();
+
+      // extra: double-check lap timer edge: when reset, laps cleared.
+      // also ensure reset stops timer and clears laps.
+    })();
+  </script>
+</body>
+</html>
